@@ -1,37 +1,44 @@
 <!DOCTYPE html>
 <html lang="en">
 	<head>
-		<title>three.js webgl - materials - lightmap</title>
+		<title>three.js webgpu - lightmap</title>
 		<meta charset="utf-8">
 		<meta name="viewport" content="width=device-width, user-scalable=no, minimum-scale=1.0, maximum-scale=1.0">
-		<link type="text/css" rel="stylesheet" href="main.css">
+		<meta property="og:title" content="three.js webgpu - lightmap">
+		<meta property="og:type" content="website">
+		<meta property="og:url" content="https://threejs.org/examples/webgpu_materials_lightmap.html">
+		<meta property="og:image" content="https://threejs.org/examples/screenshots/webgpu_materials_lightmap.jpg">
+		<link type="text/css" rel="stylesheet" href="example.css">
 	</head>
 
 	<body>
+
 		<script type="importmap">
 			{
 				"imports": {
-					"three": "../build/three.module.js",
-					"three/addons/": "./jsm/",
-					"three/nodes": "./jsm/nodes/Nodes.js"
+					"three": "../build/three.webgpu.js",
+					"three/webgpu": "../build/three.webgpu.js",
+					"three/tsl": "../build/three.tsl.js",
+					"three/addons/": "./jsm/"
 				}
 			}
 		</script>
 
 		<script type="module">
 
-			import * as THREE from 'three';
+			import * as THREE from 'three/webgpu';
+			import { vec4, color, positionLocal, mix } from 'three/tsl';
 
-			import Stats from 'three/addons/libs/stats.module.js';
-
-			import WebGPURenderer from 'three/addons/renderers/webgpu/WebGPURenderer.js';
+			import { Inspector } from 'three/addons/inspector/Inspector.js';
 
 			import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
-			import { MeshBasicNodeMaterial, vec4, color, positionLocal, mix } from 'three/nodes';
-
-			let container, stats;
+			let container;
 			let camera, scene, renderer;
+
+			const params = {
+				intensity: 1
+			};
 
 			init();
 
@@ -68,7 +75,7 @@
 
 				const h = positionLocal.add( offset ).normalize().y;
 
-				const skyMat = new MeshBasicNodeMaterial();
+				const skyMat = new THREE.MeshBasicNodeMaterial();
 				skyMat.colorNode = vec4( mix( color( bottomColor ), color( topColor ), h.max( 0.0 ).pow( exponent ) ), 1.0 );
 				skyMat.side = THREE.BackSide;
 
@@ -83,10 +90,11 @@
 
 				// RENDERER
 
-				renderer = new WebGPURenderer( { antialias: true } );
+				renderer = new THREE.WebGPURenderer( { antialias: true } );
 				renderer.setAnimationLoop( animate );
 				renderer.setPixelRatio( window.devicePixelRatio );
 				renderer.setSize( innerWidth, innerHeight );
+				renderer.inspector = new Inspector();
 				container.appendChild( renderer.domElement );
 
 				// CONTROLS
@@ -95,10 +103,19 @@
 				controls.maxPolarAngle = 0.9 * Math.PI / 2;
 				controls.enableZoom = false;
 
-				// STATS
+				// GUI
 
-				stats = new Stats();
-				container.appendChild( stats.dom );
+				const gui = renderer.inspector.createParameters( 'Parameters' );
+
+				gui.add( params, 'intensity', 0, 1 ).name( 'Light Map Intensity' ).onChange( ( value ) => {
+
+					for ( const material of object.material ) {
+
+						material.lightMapIntensity = value;
+
+					}
+
+				} );
 
 				//
 
@@ -120,7 +137,6 @@
 			function animate() {
 
 				renderer.render( scene, camera );
-				stats.update();
 
 			}
 

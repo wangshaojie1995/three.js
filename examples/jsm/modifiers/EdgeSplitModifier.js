@@ -9,8 +9,28 @@ const _A = new Vector3();
 const _B = new Vector3();
 const _C = new Vector3();
 
+/**
+ * The modifier can be used to split faces at sharp edges. This allows to compute
+ * normals without smoothing the edges which can lead to an improved visual result.
+ *
+ * ```js
+ * const modifier = new EdgeSplitModifier();
+ * geometry = modifier.modify( geometry, Math.PI * 0.4 );
+ * ```
+ *
+ * @three_import import { EdgeSplitModifier } from 'three/addons/modifiers/EdgeSplitModifier.js';
+ */
 class EdgeSplitModifier {
 
+	/**
+	 * Returns a new, modified version of the given geometry by applying an edge-split operation.
+	 * Please note that the resulting geometry is always indexed.
+	 *
+	 * @param {BufferGeometry} geometry - The geometry to modify.
+	 * @param {number} cutOffAngle - The cut off angle in radians.
+	 * @param {boolean} [tryKeepNormals=true] - Whether to try to keep normals or not.
+	 * @return {BufferGeometry} A new, modified geometry.
+	 */
 	modify( geometry, cutOffAngle, tryKeepNormals = true ) {
 
 		function computeNormals() {
@@ -58,17 +78,11 @@ class EdgeSplitModifier {
 
 		function mapPositionsToIndexes() {
 
-			pointToIndexMap = Array( positions.length / 3 );
+			pointToIndexMap = Array.from( { length: positions.length / 3 }, () => [] );
 
 			for ( let i = 0; i < indexes.length; i ++ ) {
 
 				const index = indexes[ i ];
-
-				if ( pointToIndexMap[ index ] == null ) {
-
-					pointToIndexMap[ index ] = [];
-
-				}
 
 				pointToIndexMap[ index ].push( i );
 
@@ -250,7 +264,7 @@ class EdgeSplitModifier {
 				const changedNormals = new Array( oldNormals.length / 3 ).fill( false );
 
 				for ( const splitData of splitIndexes )
-					changedNormals[ splitData.original ] = true;
+					changedNormals[ indexes[ splitData.original ] ] = true;
 
 				for ( let i = 0; i < changedNormals.length; i ++ ) {
 

@@ -1,7 +1,6 @@
-import terser from '@rollup/plugin-terser';
 import MagicString from 'magic-string';
 
-export function glsl() {
+function glsl() {
 
 	return {
 
@@ -45,7 +44,7 @@ function header() {
 
 			code.prepend( `/**
  * @license
- * Copyright 2010-2024 Three.js Authors
+ * Copyright 2010-2026 Three.js Authors
  * SPDX-License-Identifier: MIT
  */\n` );
 
@@ -60,49 +59,32 @@ function header() {
 
 }
 
+/**
+ * @type {Array<import('rollup').RollupOptions>}
+ */
 const builds = [
 	{
-		input: 'src/Three.js',
+		input: {
+			'three.core.js': 'src/Three.Core.js',
+			'three.module.js': 'src/Three.js',
+			'three.nodes.js': 'src/Three.Nodes.js',
+			'three.webgpu.js': 'src/Three.WebGPU.js',
+			'three.tsl.js': 'src/Three.TSL.js',
+		},
 		plugins: [
 			glsl(),
 			header()
 		],
+		preserveEntrySignatures: 'allow-extension',
 		output: [
 			{
 				format: 'esm',
-				file: 'build/three.module.js'
-			}
-		]
-	},
-	{
-		input: 'src/Three.js',
-		plugins: [
-			glsl(),
-			header(),
-			terser()
-		],
-		output: [
-			{
-				format: 'esm',
-				file: 'build/three.module.min.js'
-			}
-		]
-	},
-	{
-		input: 'src/Three.js',
-		plugins: [
-			glsl(),
-			header()
-		],
-		output: [
-			{
-				format: 'cjs',
-				name: 'THREE',
-				file: 'build/three.cjs',
-				indent: '\t'
+				dir: 'build',
+				minifyInternalExports: false,
+				entryFileNames: '[name]',
 			}
 		]
 	}
 ];
 
-export default ( args ) => args.configOnlyModule ? builds[ 0 ] : builds;
+export default builds;

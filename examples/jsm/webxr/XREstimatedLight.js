@@ -1,9 +1,14 @@
 import {
+	Data3DTexture,
+	DataUtils,
 	DirectionalLight,
 	Group,
-	LightProbe,
+	HalfFloatType,
+	LinearFilter,
+	RGBAFormat,
 	WebGLCubeRenderTarget
 } from 'three';
+import { LightProbeGridWebGL } from '../lighting/LightProbeGridWebGL.js';
 
 class SessionLightProbe {
 
@@ -79,7 +84,7 @@ class SessionLightProbe {
 
 	onXRFrame( time, xrFrame ) {
 
-		// If either this obejct or the XREstimatedLight has been destroyed, stop
+		// If either this object or the XREstimatedLight has been destroyed, stop
 		// running the frame loop.
 		if ( ! this.xrLight ) {
 
@@ -93,9 +98,33 @@ class SessionLightProbe {
 		const lightEstimate = xrFrame.getLightEstimate( this.lightProbe );
 		if ( lightEstimate ) {
 
-			// We can copy the estimate's spherical harmonics array directly into the light probe.
-			this.xrLight.lightProbe.sh.fromArray( lightEstimate.sphericalHarmonicsCoefficients );
-			this.xrLight.lightProbe.intensity = 1.0;
+			// Pack the 9 L2 SH coefficients into the 1x1x1 LightProbeGrid atlas (7 sub-volumes x 3 padded slices).
+			const sh = lightEstimate.sphericalHarmonicsCoefficients;
+			const texture = this.xrLight.lightProbe.texture;
+			const data = texture.image.data;
+
+			for ( let t = 0; t < 7; t ++ ) {
+
+				const src = t * 4;
+				const r = DataUtils.toHalfFloat( sh[ src ] );
+				const g = DataUtils.toHalfFloat( sh[ src + 1 ] );
+				const b = DataUtils.toHalfFloat( sh[ src + 2 ] );
+				const a = src + 3 < 27 ? DataUtils.toHalfFloat( sh[ src + 3 ] ) : 0;
+
+				for ( let s = 0; s < 3; s ++ ) {
+
+					const dst = ( t * 3 + s ) * 4;
+					data[ dst ] = r;
+					data[ dst + 1 ] = g;
+					data[ dst + 2 ] = b;
+					data[ dst + 3 ] = a;
+
+				}
+
+			}
+
+			texture.needsUpdate = true;
+			this.xrLight.lightProbe.visible = true;
 
 			// For the directional light we have to normalize the color and set the scalar as the
 			// intensity, since WebXR can return color values that exceed 1.0.
@@ -133,90 +162,145 @@ class SessionLightProbe {
 
 }
 
+/**
+ * This class can be used to represent the environmental light of
+ * a XR session. It relies on the WebXR Lighting Estimation API.
+ *
+ * @augments Group
+ * @three_import import { XREstimatedLight } from 'three/addons/webxr/XREstimatedLight.js';
+ */
 export class XREstimatedLight extends Group {
 
+	/**
+	 * Constructs a new light.
+	 *
+	 * @param {WebGLRenderer} renderer - The renderer.
+	 * @param {boolean} [environmentEstimation=true] - Whether to use environment estimation or not.
+	 */
 	constructor( renderer, environmentEstimation = true ) {
 
 		super();
 
-		this.lightProbe = new LightProbe();
-		this.lightProbe.intensity = 0;
+		/**
+		 * A 1x1x1 light probe grid that represents the estimated spherical harmonics irradiance.
+		 *
+		 * @type {LightProbeGridWebGL}
+		 */
+		this.lightProbe = new LightProbeGridWebGL( 1e5, 1e5, 1e5, 1, 1, 1 );
+		this.lightProbe.visible = false;
+
+		const atlasTexture = new Data3DTexture( new Uint16Array( 21 * 4 ), 1, 1, 21 );
+		atlasTexture.format = RGBAFormat;
+		atlasTexture.type = HalfFloatType;
+		atlasTexture.minFilter = LinearFilter;
+		atlasTexture.magFilter = LinearFilter;
+		this.lightProbe.texture = atlasTexture;
+
 		this.add( this.lightProbe );
 
+		/**
+		 * Represents the primary light from the XR environment.
+		 *
+		 * @type {DirectionalLight}
+		 */
 		this.directionalLight = new DirectionalLight();
 		this.directionalLight.intensity = 0;
 		this.add( this.directionalLight );
 
-		// Will be set to a cube map in the SessionLightProbe if environment estimation is
-		// available and requested.
+		/**
+		 * Will be set to a cube map in the SessionLightProbe if environment estimation is
+		 * available and requested.
+		 *
+		 * @type {?Texture}
+		 * @default null
+		 */
 		this.environment = null;
 
-		let sessionLightProbe = null;
-		let estimationStarted = false;
-		renderer.xr.addEventListener( 'sessionstart', () => {
+		this._renderer = renderer;
+		this._environmentEstimation = environmentEstimation;
+		this._sessionLightProbe = null;
+		this._estimationStarted = false;
 
-			const session = renderer.xr.getSession();
+		this._onSessionStart = onSessionStart.bind( this );
+		this._onSessionEnd = onSessionEnd.bind( this );
 
-			if ( 'requestLightProbe' in session ) {
+		renderer.xr.addEventListener( 'sessionstart', this._onSessionStart );
+		renderer.xr.addEventListener( 'sessionend', this._onSessionEnd );
 
-				session.requestLightProbe( {
+	}
 
-					reflectionFormat: session.preferredReflectionFormat
+	/**
+	 * Frees the GPU-related resources allocated by this instance. Call this
+	 * method whenever this instance is no longer used in your app.
+	 */
+	dispose() {
 
-				} ).then( ( probe ) => {
+		super.dispose();
 
-					sessionLightProbe = new SessionLightProbe( this, renderer, probe, environmentEstimation, () => {
+		this._renderer.xr.removeEventListener( 'sessionstart', this._onSessionStart );
+		this._renderer.xr.removeEventListener( 'sessionend', this._onSessionEnd );
 
-						estimationStarted = true;
+		if ( this._sessionLightProbe ) {
 
-						// Fired to indicate that the estimated lighting values are now being updated.
-						this.dispatchEvent( { type: 'estimationstart' } );
+			this._sessionLightProbe.dispose();
+			this._sessionLightProbe = null;
 
-					} );
+		}
 
-				} );
+		this.lightProbe.texture.dispose();
+		this.lightProbe.dispose();
+		this.remove( this.lightProbe );
+		this.lightProbe = null;
 
-			}
+		this.remove( this.directionalLight );
+		this.directionalLight = null;
+
+		this.environment = null;
+
+	}
+
+}
+
+function onSessionStart() {
+
+	const session = this._renderer.xr.getSession();
+
+	if ( 'requestLightProbe' in session ) {
+
+		session.requestLightProbe( {
+
+			reflectionFormat: session.preferredReflectionFormat
+
+		} ).then( ( probe ) => {
+
+			this._sessionLightProbe = new SessionLightProbe( this, this._renderer, probe, this._environmentEstimation, () => {
+
+				this._estimationStarted = true;
+
+				// Fired to indicate that the estimated lighting values are now being updated.
+				this.dispatchEvent( { type: 'estimationstart' } );
+
+			} );
 
 		} );
 
-		renderer.xr.addEventListener( 'sessionend', () => {
+	}
 
-			if ( sessionLightProbe ) {
+}
 
-				sessionLightProbe.dispose();
-				sessionLightProbe = null;
+function onSessionEnd() {
 
-			}
+	if ( this._sessionLightProbe ) {
 
-			if ( estimationStarted ) {
+		this._sessionLightProbe.dispose();
+		this._sessionLightProbe = null;
 
-				// Fired to indicate that the estimated lighting values are no longer being updated.
-				this.dispatchEvent( { type: 'estimationend' } );
+	}
 
-			}
+	if ( this._estimationStarted ) {
 
-		} );
-
-		// Done inline to provide access to sessionLightProbe.
-		this.dispose = () => {
-
-			if ( sessionLightProbe ) {
-
-				sessionLightProbe.dispose();
-				sessionLightProbe = null;
-
-			}
-
-			this.remove( this.lightProbe );
-			this.lightProbe = null;
-
-			this.remove( this.directionalLight );
-			this.directionalLight = null;
-
-			this.environment = null;
-
-		};
+		// Fired to indicate that the estimated lighting values are no longer being updated.
+		this.dispatchEvent( { type: 'estimationend' } );
 
 	}
 

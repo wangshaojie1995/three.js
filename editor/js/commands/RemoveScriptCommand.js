@@ -1,14 +1,14 @@
 import { Command } from '../Command.js';
 
-/**
- * @param editor Editor
- * @param object THREE.Object3D
- * @param script javascript object
- * @constructor
- */
 class RemoveScriptCommand extends Command {
 
-	constructor( editor, object, script ) {
+	/**
+	 * @param {Editor} editor
+	 * @param {THREE.Object3D|null} [object=null]
+	 * @param {string} [script='']
+	 * @constructor
+	 */
+	constructor( editor, object = null, script = '' ) {
 
 		super( editor );
 
@@ -17,7 +17,8 @@ class RemoveScriptCommand extends Command {
 
 		this.object = object;
 		this.script = script;
-		if ( this.object && this.script ) {
+
+		if ( this.object !== null && this.script !== '' ) {
 
 			this.index = this.editor.scripts[ this.object.uuid ].indexOf( this.script );
 

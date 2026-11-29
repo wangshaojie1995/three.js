@@ -6,39 +6,56 @@ import {
 	Group,
 	Loader,
 	Mesh,
-	MeshPhongMaterial
+	MeshPhongMaterial,
+	SRGBColorSpace
 } from 'three';
-import * as fflate from '../libs/fflate.module.js';
+import { unzipSync } from '../libs/fflate.module.js';
 
 /**
- * Description: Early release of an AMF Loader following the pattern of the
- * example loaders in the three.js project.
+ * A loader for the AMF format.
  *
- * Usage:
- *	const loader = new AMFLoader();
- *	loader.load('/path/to/project.amf', function(objecttree) {
- *		scene.add(objecttree);
- *	});
+ * The loader supports materials, color and ZIP compressed files.
+ * No constellation support (yet).
  *
- * Materials now supported, material colors supported
- * Zip support, requires fflate
- * No constellation support (yet)!
+ * ```js
+ * const loader = new AMFLoader();
  *
+ * const object = await loader.loadAsync( './models/amf/rook.amf' );
+ * scene.add( object );
+ * ```
+ *
+ * @augments Loader
+ * @three_import import { AMFLoader } from 'three/addons/loaders/AMFLoader.js';
  */
-
 class AMFLoader extends Loader {
 
+	/**
+	 * Constructs a new AMF loader.
+	 *
+	 * @param {LoadingManager} [manager] - The loading manager.
+	 */
 	constructor( manager ) {
 
 		super( manager );
 
 	}
 
+	/**
+	 * Starts loading from the given URL and passes the loaded AMF asset
+	 * to the `onLoad()` callback.
+	 *
+	 * @param {string} url - The path/URL of the file to be loaded. This can also be a data URI.
+	 * @param {function(Group)} onLoad - Executed when the loading process has been finished.
+	 * @param {onProgressCallback} onProgress - Executed while the loading is in progress.
+	 * @param {onErrorCallback} onError - Executed when errors occur.
+	 */
 	load( url, onLoad, onProgress, onError ) {
 
 		const scope = this;
 
 		const loader = new FileLoader( scope.manager );
+		loader.setPriority( scope.priority );
+		loader.setCache( scope.cache );
 		loader.setPath( scope.path );
 		loader.setResponseType( 'arraybuffer' );
 		loader.setRequestHeader( scope.requestHeader );
@@ -69,6 +86,12 @@ class AMFLoader extends Loader {
 
 	}
 
+	/**
+	 * Parses the given AMF data and returns the resulting group.
+	 *
+	 * @param {ArrayBuffer} data - The raw AMF asset data as an array buffer.
+	 * @return {Group} A group representing the parsed asset.
+	 */
 	parse( data ) {
 
 		function loadDocument( data ) {
@@ -85,7 +108,7 @@ class AMFLoader extends Loader {
 
 				try {
 
-					zip = fflate.unzipSync( new Uint8Array( data ) );
+					zip = unzipSync( new Uint8Array( data ) );
 
 				} catch ( e ) {
 
@@ -187,7 +210,7 @@ class AMFLoader extends Loader {
 
 			loadedMaterial = new MeshPhongMaterial( {
 				flatShading: true,
-				color: new Color( color.r, color.g, color.b ),
+				color: new Color().setRGB( color.r, color.g, color.b, SRGBColorSpace ),
 				name: matName
 			} );
 
@@ -212,19 +235,19 @@ class AMFLoader extends Loader {
 
 				if ( matColor.nodeName === 'r' ) {
 
-					color.r = matColor.textContent;
+					color.r = parseFloat( matColor.textContent );
 
 				} else if ( matColor.nodeName === 'g' ) {
 
-					color.g = matColor.textContent;
+					color.g = parseFloat( matColor.textContent );
 
 				} else if ( matColor.nodeName === 'b' ) {
 
-					color.b = matColor.textContent;
+					color.b = parseFloat( matColor.textContent );
 
 				} else if ( matColor.nodeName === 'a' ) {
 
-					color.a = matColor.textContent;
+					color.a = parseFloat( matColor.textContent );
 
 				}
 
@@ -236,7 +259,7 @@ class AMFLoader extends Loader {
 
 		function loadMeshVolume( node ) {
 
-			const volume = { name: '', triangles: [], materialid: null };
+			const volume = { name: '', triangles: [], materialId: null };
 
 			let currVolumeNode = node.firstElementChild;
 
@@ -467,7 +490,7 @@ class AMFLoader extends Loader {
 					const color = mesh.color;
 
 					objDefaultMaterial = defaultMaterial.clone();
-					objDefaultMaterial.color = new Color( color.r, color.g, color.b );
+					objDefaultMaterial.color.setRGB( color.r, color.g, color.b, SRGBColorSpace );
 
 					if ( color.a !== 1.0 ) {
 
